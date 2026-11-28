@@ -31,6 +31,7 @@ disagree in ways that are worth seeing.
 
 | Model | Setup | Prefill tok/s at 180k | Decode tok/s at 1500 | `v1` window tok/s | Latency p50 |
 |---|---|---|---|---|---|
+| [Inkling-2-Mini](inkling-2-mini/) · **1 card** · images | SGLang + DSpark draft | 7,013 at 250k | **199.9** | **219.9** | 1.34 s |
 | [DeepSeek-V4.1-Flash-1017](deepseek-v4-1-flash-1017/) · EXL3 3 bpw · images | vLLM + EXL3 plugin | **11,386** | 114.2–128.4 | **136.5** | 1.19 s |
 | [DeepSeek-V4-Flash-0731](deepseek-v4-flash-0731/) | SGLang + SM120 patchset | **7,133** | 95.0–95.1 | 75.3–75.5 | **0.47 s** |
 | [Qwen3.8-27B](qwen3-8-27b/) · BF16 · images | vLLM 0.28.0 | **4,207** | 48.6–49.0 | 51.9 on · 45.3 off | 3.84 s · 1.13 s |
@@ -42,12 +43,13 @@ disagree in ways that are worth seeing.
 
 | rank | by prefill | by decode |
 |---|---|---|
-| 1 | DeepSeek-V4.1 EXL3 · 11,386 | MiMo · 118.4 |
-| 2 | DeepSeek-0731 · 7,133 | MiniMax · 116.6 |
-| 3 | Qwen3.8-27B · 4,207 | DeepSeek-V4.1 EXL3 · 114.2 |
-| 4 | MiMo · 3,070 | DeepSeek-0731 · 95.0 |
-| 5 | MiniMax · 2,580 | Qwen3.8-Flash-Next · 82.1 |
-| 6 | Qwen3.8-Flash-Next · 1,343 | Qwen3.8-27B · 48.6 |
+| 1 | DeepSeek-V4.1 EXL3 · 11,386 | **Inkling-2-Mini · 199.9 · 1 card** |
+| 2 | DeepSeek-0731 · 7,133 | MiMo · 118.4 |
+| 3 | Qwen3.8-27B · 4,207 | MiniMax · 116.6 |
+| 4 | MiMo · 3,070 | DeepSeek-V4.1 EXL3 · 114.2 |
+| 5 | MiniMax · 2,580 | DeepSeek-0731 · 95.0 |
+| 6 | Qwen3.8-Flash-Next · 1,343 | Qwen3.8-Flash-Next · 82.1 |
+| 7 | | Qwen3.8-27B · 48.6 |
 
 DeepSeek-0731 prefills 2.8× faster than MiniMax and decodes 0.8× as fast. Qwen3.8-27B is
 third on prefill and last on decode.
@@ -106,6 +108,9 @@ field reports; see the caveat below the table. Rates over the real run time
 | [DeepSeek-V4.1-Flash-1017](deepseek-v4-1-flash-1017/) EXL3 · **8 slots** | **on** | 399 | 2.42 | 165 | 105.62 s |
 
 All rows 2 cards; llama.cpp by layer split, everything else tensor-parallel.
+[Inkling-2-Mini](inkling-2-mini/) is absent because its engine is capped at four
+slots on this card, so a concurrency-256 run would measure a queue; its ladder stops
+at [C=4](inkling-2-mini/sglang/scenarios/concurrent-load.md).
 
 **The last row is sorted out of position on purpose.** It ran at the pack's default
 `--max-num-seqs 8` against vLLM's default of 256 and SGLang's dynamic pool, so past
@@ -124,6 +129,25 @@ long generated text.
 day: 2.6× apart on tokens per second and 3.5× apart on answers per second, in opposite
 directions.
 
+### Not in either table — Kev-9B
+
+[Kev-9B](kev-9b/) is a decision model: a document and typed questions in, a calibrated
+probability distribution out of **one forward pass with no generated text**. There is no
+tokens-per-second figure to put in the tables above, and putting its requests per second
+in the answers-per-second column would compare two different things.
+
+| | one card, three questions per request |
+|---|---|
+| 101-token state | **23 ms** single-stream · **104.9 req/s**, 314.7 questions/s at C=64 |
+| 1,473-token state | 27 ms single-stream · 69.0 req/s · **101,626 input tok/s** at C=64 |
+| 7,041-token state | 103 ms single-stream · **flat at 10.5 req/s** from C=4 up, ~74,000 input tok/s |
+| VRAM | 27,537 MiB idle, 31,033 MiB under load — **the second card stays free** |
+
+The one number that does compare across the page: at 7,041 tokens of state it reads
+~74,000 input tokens per second, against 11,386 tok/s of prefill for the fastest chat
+model here. A model that only ever runs prefill, on a third of a card, does six times
+the input throughput of one that has to generate afterwards.
+
 **256 is the protocol ceiling, and only some models reach theirs before it.** MiMo was still
 climbing at 256. Qwen3.8-27B with thinking on is flat from 128 on (7.35 → 7.34 answers/s),
 and DeepSeek with thinking off holds 32–33 answers/s from 256 to 512 — the 22 % gain the
@@ -132,7 +156,7 @@ measured figures showed at 512 came from the measurement window.
 ## Quality
 
 Throughput is the whole of the table above and says nothing about whether the answers
-are right. Four models have been measured under protocol
+are right. Five models have been measured under protocol
 [`q1`](../benchmark/README.md#quality-protocol-q1-measured-with-inspect-ai), against the
 engine directly:
 
@@ -142,14 +166,18 @@ engine directly:
 | [Qwen3.8-27B](qwen3-8-27b/vllm/scenarios/quality.md) | both | 27 B dense BF16 — first in two, never worse than second |
 | [DeepSeek-V4-Flash-0731](deepseek-v4-flash-0731/sglang/scenarios/quality.md) | both | 284 B MoE FP8 — third or fourth in four of five |
 | [MiniMax-M2.5-NVFP4](minimax-m2-5/vllm/scenarios/quality.md) | **one** — no switch exists | 116 B MoE — last in three of five |
+| [Inkling-2-Mini](inkling-2-mini/sglang/scenarios/quality.md) | **one** — no switch exists | 26 B MoE on **one card** — mid-field, and inside the error bar of the top row everywhere |
 
-| Benchmark | DSV4.1 763 B | Qwen 27 B | DeepSeek 284 B | MiniMax 116 B |
-|---|---|---|---|---|
-| GSM8K | 0.970 | **0.990** | 0.970 | 0.985 |
-| MMLU-Pro | **0.880** | 0.850 | 0.870 | 0.825 |
-| HumanEval | **1.000** | 0.982 | 0.963 | 0.970 |
-| IFEval `prompt_strict` | **0.955** | 0.920 | 0.895 | 0.855 |
-| IFEval `inst_strict` | **0.969** | 0.943 | 0.928 | 0.909 |
+| Benchmark | DSV4.1 763 B | Qwen 27 B | DeepSeek 284 B | MiniMax 116 B | Inkling 26 B · 1 card |
+|---|---|---|---|---|---|
+| GSM8K | 0.970 | **0.990** | 0.970 | 0.985 | 0.960 |
+| MMLU-Pro | **0.880** | 0.850 | 0.870 | 0.825 | 0.845 † |
+| HumanEval | **1.000** | 0.982 | 0.963 | 0.970 | 0.982 |
+| IFEval `prompt_strict` | **0.955** | 0.920 | 0.895 | 0.855 | 0.915 |
+| IFEval `inst_strict` | **0.969** | 0.943 | 0.928 | 0.909 | 0.943 |
+
+† four of 200 answers hit the 50,000-token cap and score as wrong, so the figure is a
+floor; the other four benchmarks finished clean on every sample.
 
 **Six pairwise margins clear two standard errors, and every one is instruction
 following or code.** Five belong to the top row — DeepSeek-V4.1 over MiniMax by 10.0
@@ -157,6 +185,12 @@ points of IFEval `prompt_strict` against a band of 5.8, by 6.0 of `inst_strict` 
 3.9 and by 3.0 of HumanEval against 2.6; over DeepSeek-0731 by 6.0 against 5.3 and 4.1
 against 3.9. The sixth is Qwen over MiniMax on `prompt_strict`, 6.5 against 6.3. Nothing
 in the knowledge or arithmetic columns separates any pair.
+
+**Inkling adds twenty pairwise comparisons and not one of them clears.** A 26 B model on
+one card is statistically indistinguishable from all four of the others, including the
+763 B model this machine serves, on every benchmark in the table. The two that come
+closest are Qwen over Inkling on GSM8K, 3.0 points against a band of 3.1, and Inkling
+over MiniMax on `prompt_strict`, 6.0 against 6.4.
 
 **The two extremes of parameter count cannot be told apart.** 763 B at three bits
 against 27 B dense at BF16, five benchmarks, not one margin clearing its band in either
@@ -220,6 +254,14 @@ The binding constraint is weights, not KV cache. Measured per card against the
 | Qwen3-Embedding-8B BF16 | 7.1 GiB | yes, [beside the row above](qwen3-embedding-8b/) |
 | Qwen3-Embedding-4B BF16 | 3.7 GiB | yes, [beside a 320k chat model](qwen3-embedding-4b/) |
 | Qwen3.5-397B-A17B NVFP4 | 117.0 GiB | **no** — exceeds both cards combined |
+| Inkling-2-Mini NVFP4/MXFP8 | 19 GiB | yes — **on a single card**, [1M context and images](inkling-2-mini/) |
+| Kev-9B bf16 adapter on Qwen3.5-9B | 30.3 GiB at full load | yes — **on a single card**, [a decision model](kev-9b/) |
+
+**The last two rows are the only ones that leave the machine half empty.** Everything
+above them is sized to fill both cards; Inkling-2-Mini and Kev-9B each run on one, with
+the second untouched at 0 MiB throughout their measurements. The Kev figure is allocation
+at full load rather than weights alone, which the rest of the column reports — its
+adapter-plus-base layout does not separate cleanly into a weights number.
 
 **One checkpoint does not belong in that table at all.**
 [DeepSeek-V4.1-Flash at EXL3 3 bpw](deepseek-v4-1-flash-1017/) is 315 GiB on disk, which
