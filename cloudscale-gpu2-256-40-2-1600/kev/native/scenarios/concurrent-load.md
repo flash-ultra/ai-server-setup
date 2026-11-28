@@ -1,4 +1,4 @@
-# Scenario: concurrent load — Kev-9B, one card
+# Scenario: concurrent load — Kev-9B and Kev-27B, one card
 
 [the two-card machine](../../../README.md) · measured 2026-11-28, 13:04–13:07
 
@@ -17,11 +17,14 @@ difference between them is HTTP and scheduling.
 Three state lengths: a 101-token ticket, a 1,473-token case history and a 7,041-token
 one. Input tokens per second are read from `usage.input_tokens`.
 
-**The other card of this machine was serving a different model under full load
-throughout.** Separate card, shared host; it is not known what that cost, and the
-long-state ladder is the one where it would show up if anywhere.
+The 9B's first pass ran while the other card of this machine served a different model
+under full load. **That cost nothing**, checked by repeating the 7,041-token ladder — the
+one where it would show up — on an otherwise idle machine: 9.6 / 10.4 / 10.4 / 10.5 /
+10.5 / 10.5 requests per second against 9.7 / 10.5 / 10.5 / 10.5 / 10.5 / 10.4, every
+level inside 1.5 %. The tables below are the first pass; the repeat is in
+`results/kev9b-gpu1-quiet/`. The 27B ladders ran on an idle machine throughout.
 
-## Result — 101-token state
+## Kev-9B — 101-token state
 
 | C | req/s | questions/s | p50 | p95 | server | input tok/s | errors |
 |---|---|---|---|---|---|---|---|
@@ -32,7 +35,7 @@ long-state ladder is the one where it would show up if anywhere.
 | 32 | 82.7 | 248.1 | 331 ms | 687 ms | 245 ms | 8,353 | 0 |
 | 64 | **104.9** | **314.7** | 611 ms | 640 ms | 297 ms | 10,594 | 0 |
 
-## Result — 1,473-token state
+## Kev-9B — 1,473-token state
 
 | C | req/s | questions/s | p50 | p95 | server | input tok/s | errors |
 |---|---|---|---|---|---|---|---|
@@ -43,7 +46,7 @@ long-state ladder is the one where it would show up if anywhere.
 | 32 | 66.6 | 199.7 | 478 ms | 510 ms | 264 ms | 98,072 | 0 |
 | 64 | **69.0** | 207.0 | 921 ms | 967 ms | 653 ms | **101,626** | 0 |
 
-## Result — 7,041-token state
+## Kev-9B — 7,041-token state
 
 | C | req/s | questions/s | p50 | p95 | server | input tok/s | errors |
 |---|---|---|---|---|---|---|---|
@@ -54,7 +57,42 @@ long-state ladder is the one where it would show up if anywhere.
 | 32 | 10.5 | 31.6 | 3,039 ms | 3,160 ms | 1,591 ms | 74,105 | 0 |
 | 64 | 10.4 | 31.1 | 6,090 ms | 6,545 ms | 4,151 ms | 72,916 | 0 |
 
-## What the three ladders say
+## Kev-27B — the same three ladders
+
+| C | 101 tokens req/s · p50 | 1,473 tokens req/s · p50 | 7,041 tokens req/s · p50 |
+|---|---|---|---|
+| 1 | **14.5** · 68 ms | **13.1** · 76 ms | **5.1** · 197 ms |
+| 4 | 17.7 · 223 ms | 15.9 · 247 ms | 5.3 · 751 ms |
+| 8 | 23.9 · 319 ms | 18.6 · 421 ms | 5.3 · 1,497 ms |
+| 16 | 27.7 · 563 ms | 21.7 · 692 ms | 5.3 · 2,991 ms |
+| 32 | 31.2 · 980 ms | 23.5 · 1,360 ms | 5.3 · 5,985 ms |
+| 64 | **33.0** · 1,925 ms | 22.4 · 2,773 ms | 5.3 · 12,020 ms |
+| input tok/s at the ceiling | 3,337 | **34,548** | 37,642 |
+
+Zero errors in 4,608 requests here too.
+
+## 9B against 27B on the same card
+
+| | Kev-9B | Kev-27B | 27B / 9B |
+|---|---|---|---|
+| 101 tokens, C=1 | 43.2 req/s · 23 ms | 14.5 · 68 ms | 0.34× |
+| 101 tokens, C=64 | 104.9 | 33.0 | 0.31× |
+| 1,473 tokens, C=1 | 36.7 · 27 ms | 13.1 · 76 ms | 0.36× |
+| 1,473 tokens, C=64 | 69.0 | 22.4 | 0.32× |
+| 7,041 tokens, C=1 | 9.7 · 103 ms | 5.1 · 197 ms | 0.53× |
+| 7,041 tokens, flat | 10.5 | 5.3 | 0.50× |
+| prefill ceiling | ~74,000 in tok/s | ~37,600 | 0.51× |
+| VRAM under load | 31,033 MiB | 79,757 MiB | 2.6× |
+
+**Three times the parameters costs a third of the request throughput on short states and
+half of it on long ones.** The gap is not constant: it is widest where the fixed cost per
+request dominates and narrowest where both models are simply reading tokens.
+
+**The prefill ceiling halves for a model three times the size.** 74,000 against 37,600
+input tokens per second. A dense model three times larger should prefill at a third, not
+a half — the 9B was not purely compute-bound at its own ceiling.
+
+## What the ladders say
 
 **The fixed cost per request dominates up to about a thousand tokens of state.** 23 ms
 for 101 tokens against 27 ms for 1,473 — fourteen times the input for four more

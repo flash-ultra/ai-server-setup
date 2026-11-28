@@ -129,19 +129,26 @@ long generated text.
 day: 2.6× apart on tokens per second and 3.5× apart on answers per second, in opposite
 directions.
 
-### Not in either table — Kev-9B
+### Not in either table — Kev
 
-[Kev-9B](kev-9b/) is a decision model: a document and typed questions in, a calibrated
+[Kev](kev/) is a decision model: a document and typed questions in, a calibrated
 probability distribution out of **one forward pass with no generated text**. There is no
 tokens-per-second figure to put in the tables above, and putting its requests per second
 in the answers-per-second column would compare two different things.
 
-| | one card, three questions per request |
-|---|---|
-| 101-token state | **23 ms** single-stream · **104.9 req/s**, 314.7 questions/s at C=64 |
-| 1,473-token state | 27 ms single-stream · 69.0 req/s · **101,626 input tok/s** at C=64 |
-| 7,041-token state | 103 ms single-stream · **flat at 10.5 req/s** from C=4 up, ~74,000 input tok/s |
-| VRAM | 27,537 MiB idle, 31,033 MiB under load — **the second card stays free** |
+| one card, three questions per request | Kev-9B | Kev-27B |
+|---|---|---|
+| 101-token state | **23 ms** · **104.9 req/s** at C=64 | 68 ms · 33.0 req/s |
+| 1,473-token state | 27 ms · 69.0 req/s · **101,626 input tok/s** | 76 ms · 22.4 req/s · 34,548 |
+| 7,041-token state | 103 ms · **flat at 10.5 req/s**, ~74,000 input tok/s | 197 ms · flat at 5.3 · ~37,600 |
+| VRAM under load | 31,033 MiB | **79,757 MiB** |
+| `transfer-v4` | not measured | **accuracy 0.851, ECE 0.040** |
+
+**The 27B runs unsplit on one card with CUDA graphs on.** Splitting this checkpoint
+across cards needs a loader patch and has to disable the graphs, because they allocate on
+a single device; at 96 GB none of that applies. Measured allocation is 79,757 MiB against
+the project's own "about 66 GB with the batching buffers" — 14 GB more, which on an 80 GB
+card would decide whether it runs at all.
 
 The one number that does compare across the page: at 7,041 tokens of state it reads
 ~74,000 input tokens per second, against 11,386 tok/s of prefill for the fastest chat
@@ -255,10 +262,11 @@ The binding constraint is weights, not KV cache. Measured per card against the
 | Qwen3-Embedding-4B BF16 | 3.7 GiB | yes, [beside a 320k chat model](qwen3-embedding-4b/) |
 | Qwen3.5-397B-A17B NVFP4 | 117.0 GiB | **no** — exceeds both cards combined |
 | Inkling-2-Mini NVFP4/MXFP8 | 19 GiB | yes — **on a single card**, [1M context and images](inkling-2-mini/) |
-| Kev-9B bf16 adapter on Qwen3.5-9B | 30.3 GiB at full load | yes — **on a single card**, [a decision model](kev-9b/) |
+| Kev-9B bf16 adapter on Qwen3.5-9B | 30.3 GiB at full load | yes — **on a single card**, [a decision model](kev/) |
+| Kev-27B bf16 on Qwen3.8-27B | 77.9 GiB at full load | yes — **on a single card**, unsplit, graphs on |
 
-**The last two rows are the only ones that leave the machine half empty.** Everything
-above them is sized to fill both cards; Inkling-2-Mini and Kev-9B each run on one, with
+**The last three rows are the only ones that leave the machine half empty.** Everything
+above them is sized to fill both cards; Inkling-2-Mini and both Kev sizes each run on one, with
 the second untouched at 0 MiB throughout their measurements. The Kev figure is allocation
 at full load rather than weights alone, which the rest of the column reports — its
 adapter-plus-base layout does not separate cleanly into a weights number.
