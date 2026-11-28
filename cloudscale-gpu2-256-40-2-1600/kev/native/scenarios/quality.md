@@ -1,4 +1,4 @@
-# Scenario: quality — Kev-27B on the project's own suite
+# Scenario: quality — both sizes on the project's own suite
 
 [the two-card machine](../../../README.md) · measured 2026-11-28, 13:38
 
@@ -9,7 +9,7 @@ IFEval; this model generates nothing. The project ships frozen evaluation suites
 downloaded from a Hub mirror and checked against hashes, and `kev.benchmark` runs them
 through the loaded model.
 
-Suite `evals/v4/transfer-v4`, run against the 27B serving on one card in the
+Suite `evals/v4/transfer-v4`, run against each size serving on one card in the
 configuration measured in [concurrent-load](concurrent-load.md). Run through the venv
 directly rather than `uv run`, which may re-sync and drop `flash-linear-attention`.
 
@@ -18,35 +18,43 @@ metrics below are over the 656 of them that carry a probability to calibrate.
 
 ## Result
 
-| Metric | Kev-27B |
-|---|---|
-| Accuracy | **0.851** |
-| ECE | **0.040** |
-| Brier | 0.218 |
-| Mean confidence | 0.867 |
-| Confident error rate | **2.3 %** |
-| Coverage at ≥0.9 confidence | 62.7 % |
-| Accuracy within that coverage | **0.964** |
-| Coverage at ≤5 % error | 69.1 % |
-| Coverage at ≤1 % error | 36.4 % |
-| Score MAE | 0.098 |
-| Ranked probability score | 0.022 |
-| Latency, median / p95 | 78.6 ms / 87.9 ms |
+| Metric | Kev-9B | Kev-27B | difference |
+|---|---|---|---|
+| Accuracy | 0.820 | **0.851** | **+3.1** |
+| ECE | 0.041 | 0.040 | level |
+| Brier | 0.262 | **0.218** | −0.044 |
+| Mean confidence | 0.828 | 0.867 | |
+| Confident error rate | 2.4 % | 2.3 % | level |
+| Coverage at ≥0.9 confidence | 51.4 % | **62.7 %** | **+11.3** |
+| Accuracy within that coverage | 0.953 | **0.964** | +1.1 |
+| Coverage at ≤5 % error | 52.0 % | **69.1 %** | +17.1 |
+| Coverage at ≤1 % error | 32.5 % | **36.4 %** | +3.9 |
+| Score MAE | 0.410 | **0.098** | **4.2× better** |
+| Ranked probability score | 0.112 | **0.022** | **5× better** |
+| Latency, median / p95 | **59.4** / 104.1 ms | 78.6 / **87.9** ms | |
 
-## What the numbers mean for using it
+Both runs: 764 records requested and evaluated, 0 rejected, 0 truncated.
 
-**Accuracy alone would be the wrong column to read.** A decision model earns its place by
-knowing when it is unsure, and that is the ECE: 0.040 means the stated confidence tracks
-the real hit rate to within four points. A classifier with the same 0.851 accuracy and a
-badly calibrated score is worth much less to anything that sets a threshold.
+## What the 27B buys
 
-**At a 0.9 threshold it answers 62.7 % of cases and is right in 96.4 % of those.** That
-is the shape of a deployment: two thirds handled automatically at under 4 % error, the
-rest escalated. Pushing the bar to ≤1 % error leaves 36.4 % coverage.
+**Not calibration — both sizes are equally honest about themselves.** ECE 0.041 against
+0.040, confident errors 2.4 % against 2.3 %. Whatever the bigger model is better at, it
+is not knowing when it is unsure.
 
-**2.3 % confident errors** is the figure to watch in production — confidently wrong is
-the failure mode that a threshold cannot catch.
+**Coverage, which is the number a deployment actually spends.** At a 0.9 confidence
+threshold the 9B accepts 51.4 % of cases, the 27B 62.7 % — eleven more points handled
+automatically, at a slightly better accuracy inside that band (0.964 against 0.953). At
+a ≤5 % error bar the gap widens to seventeen points. Same honesty, more cases answered.
 
-Latency here is the benchmark's own single-question measurement, 78.6 ms median; the
-three-question requests in [concurrent-load](concurrent-load.md) take 68 ms on an idle
-card.
+**Numeric scores, by a wide margin.** Score MAE 0.098 against 0.410 and a ranked
+probability score five times better. The `score` question type is where the 9B is weak
+and the 27B is not; yes/no and choice questions separate the two far less.
+
+**The bill:** three times the latency per request and a third of the throughput
+([concurrent-load](concurrent-load.md)), for +3.1 points of accuracy and +11.3 points of
+coverage. Whether that trades well depends on what a deferred case costs against what a
+slower answer costs — the two numbers this page cannot supply.
+
+Latency here is the benchmark's own single-question measurement; the three-question
+requests in [concurrent-load](concurrent-load.md) take 23 ms (9B) and 68 ms (27B) on an
+idle card.

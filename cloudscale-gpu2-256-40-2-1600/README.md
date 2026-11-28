@@ -142,7 +142,7 @@ in the answers-per-second column would compare two different things.
 | 1,473-token state | 27 ms · 69.0 req/s · **101,626 input tok/s** | 76 ms · 22.4 req/s · 34,548 |
 | 7,041-token state | 103 ms · **flat at 10.5 req/s**, ~74,000 input tok/s | 197 ms · flat at 5.3 · ~37,600 |
 | VRAM under load | 31,033 MiB | **79,757 MiB** |
-| `transfer-v4` | not measured | **accuracy 0.851, ECE 0.040** |
+| `transfer-v4` | accuracy 0.820, ECE 0.041 | **accuracy 0.851, ECE 0.040** |
 
 **The 27B runs unsplit on one card with CUDA graphs on.** Splitting this checkpoint
 across cards needs a loader patch and has to disable the graphs, because they allocate on

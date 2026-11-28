@@ -20,7 +20,7 @@ Two sizes measured, both on **one card**, same engine, same method:
 | Requests/s at C=64, 101-token state | **104.9** | 33.0 |
 | Requests/s on 7,041-token states | **10.5**, flat from C=4 | 5.3, flat from C=4 |
 | Prefill ceiling | **~74,000** input tok/s | ~37,600 input tok/s |
-| `transfer-v4` | not measured | **accuracy 0.851, ECE 0.040** |
+| `transfer-v4` | accuracy 0.820, ECE 0.041 | **accuracy 0.851, ECE 0.040** |
 
 Both serve states up to 65,536 tokens; longer ones are refused with HTTP 422.
 
@@ -40,13 +40,17 @@ second.
 **The prefill ceiling halves for three times the parameters**, which says the 9B was not
 purely compute-bound at its own ceiling.
 
-**Calibration is what a decision model is for**, and the 27B holds it: ECE 0.040 over
-764 records, 2.3 % confident errors. At a 0.9 confidence threshold it answers 62.7 % of
-cases and is right in 96.4 % of those — which is how it would actually be deployed.
+**Calibration is what a decision model is for, and both sizes hold it equally.** ECE
+0.041 against 0.040, confident errors 2.4 % against 2.3 %, over 764 records each. The
+bigger model is not better at knowing when it is unsure.
+
+**What it is better at is coverage.** At a 0.9 confidence threshold the 9B accepts
+51.4 % of cases and the 27B 62.7 %, at 0.953 and 0.964 accuracy inside that band. And at
+numeric `score` questions it is not close: MAE 0.098 against 0.410.
 
 ## Scenarios
 
 | Scenario | Status |
 |---|---|
 | [concurrent-load](native/scenarios/concurrent-load.md) | measured for both sizes — three state lengths, C = 1…64, 256 requests per level, zero errors in 13,824 requests |
-| [quality](native/scenarios/quality.md) | measured for the 27B — the project's own frozen `transfer-v4` suite: **accuracy 0.851, ECE 0.040, Brier 0.218** |
+| [quality](native/scenarios/quality.md) | measured for both — the project's own frozen `transfer-v4` suite, 764 records each: **0.820 / 0.851 accuracy, ECE 0.041 / 0.040**, and the 27B covers 11 points more at a 0.9 threshold |
